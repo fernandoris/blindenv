@@ -47,7 +47,7 @@
 
 - [x] 6.1 Add an end-to-end test with a temporary home and fake host CLIs that runs the real `setup`, asserts the four host entries and both skill copies, runs `doctor` healthy and runs `setup` again as a no-op.
 - [x] 6.2 Add a sentinel-vault test that seeds a known value and asserts it never appears in `setup`, `doctor` or their JSON output.
-- [ ] 6.3 Run the new tests on the CI matrix for Linux, macOS and Windows and fix path, permission or locking differences; verify `make check` passes on all three.
+- [x] 6.3 Run the new tests on the CI matrix for Linux, macOS and Windows and fix path, permission or locking differences; verify `make check` passes on all three.
 - [x] 6.4 Run `setup` and `doctor` manually against the installed OpenCode, Claude Code, Codex and Copilot CLI versions available on the development machine, and record each verified version in the support matrix; where a host is unavailable, record it as untested rather than claiming support.
 - [x] 6.5 Run `openspec validate add-agent-setup --strict` and the full test suite; verify both pass before requesting review.
 
