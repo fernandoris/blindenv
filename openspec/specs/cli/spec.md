@@ -53,14 +53,18 @@ The `run` subcommand SHALL execute a child command injecting the secrets of the 
 - **WHEN** the child command spawns a background descendant that inherits stdout/stderr and then exits
 - **THEN** `blindenv run` terminates the process tree and returns without hanging
 
-### Requirement: version command
+### Requirement: version output
 
-The `version` subcommand SHALL print the BlindEnv version together with a build identity in a readable form, and SHALL exit with code zero. The build identity SHALL include the source revision and whether the working tree was modified when the binary was built from a version-control checkout, or the module version when the binary was produced by `go install <module>@<version>`. The command MUST prefer a value injected at build time through `-ldflags` over any other source, and MUST NOT print the `none` / `unknown` placeholders when the Go build information carries an identity.
+The `version` subcommand SHALL print the BlindEnv version together with a build identity in a readable form and SHALL exit with code zero.
 
 #### Scenario: Version query
 
 - **WHEN** the user runs `blindenv version`
 - **THEN** the system prints the version and its build identity and exits with code zero
+
+### Requirement: Build identity sources
+
+The build identity SHALL include the source revision and whether the working tree was modified when the binary was built from a version-control checkout, or the module version when the binary was produced by `go install <module>@<version>`.
 
 #### Scenario: Build identity from build info
 
@@ -71,6 +75,10 @@ The `version` subcommand SHALL print the BlindEnv version together with a build 
 
 - **WHEN** the binary was produced by `go install <module>@<version>`
 - **THEN** the printed identity includes the installed module version
+
+### Requirement: Build identity precedence
+
+The command MUST prefer a value injected at build time through `-ldflags` over any other source, and MUST NOT print the `none` / `unknown` placeholders when the Go build information carries an identity.
 
 #### Scenario: Injected identity takes precedence
 
