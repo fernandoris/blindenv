@@ -94,7 +94,7 @@ func TestSkillContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read skill: %v", err)
 	}
-	text := string(data)
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	if !strings.HasPrefix(text, "---\nname: blindenv\n") {
 		t.Fatalf("skill frontmatter does not declare name blindenv:\n%s", text[:min(80, len(text))])
 	}

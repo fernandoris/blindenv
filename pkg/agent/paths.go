@@ -67,9 +67,9 @@ func (p Paths) exeName() string {
 func (p Paths) join(elem ...string) string {
 	joined := filepath.Join(elem...)
 	if p.os() == "windows" {
-		joined = strings.ReplaceAll(joined, "/", `\`)
+		return strings.ReplaceAll(joined, "/", `\`)
 	}
-	return joined
+	return strings.ReplaceAll(joined, `\`, "/")
 }
 
 // OpenCodeConfigCandidates returns the JSON and JSONC files OpenCode may use.

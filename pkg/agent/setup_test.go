@@ -78,7 +78,7 @@ func TestSetupDryRunWritesNothing(t *testing.T) {
 
 	report, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		DryRun:   true,
 		JSON:     true,
 		Out:      out,
@@ -110,7 +110,7 @@ func TestSetupSubsetAndPinnedContext(t *testing.T) {
 	report, err := Setup(context.Background(), SetupOptions{
 		Deps:        deps,
 		Hosts:       []Host{HostCodex},
-		Launcher:    "/bin/blindenv",
+		Launcher:    testLauncher(t),
 		Project:     "proj",
 		Environment: "staging",
 		Yes:         true,
@@ -148,7 +148,7 @@ func TestSetupPrintIncludesEntryForNativeHost(t *testing.T) {
 	_, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCodex},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		Print:    true,
 		Out:      out,
 	})
@@ -172,7 +172,7 @@ func TestSetupInteractiveDeclineChangesNothing(t *testing.T) {
 	_, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCodex},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		Out:      out,
 	})
 	if err != nil {
@@ -199,7 +199,7 @@ func TestSetupNeedsConfirmationWithoutTerminal(t *testing.T) {
 	_, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCodex},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		JSON:     true,
 		Out:      out,
 	})
@@ -227,11 +227,12 @@ func TestSetupJSONFallbackIsIdempotent(t *testing.T) {
 	})
 	deps.Runner = runner
 	deps.Verifier = verifier
+	launcher := testLauncher(t)
 	out := &bytes.Buffer{}
 	first, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCopilot},
-		Launcher: "/bin/blindenv",
+		Launcher: launcher,
 		Yes:      true,
 		JSON:     true,
 		Out:      out,
@@ -255,7 +256,7 @@ func TestSetupJSONFallbackIsIdempotent(t *testing.T) {
 	second, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCopilot},
-		Launcher: "/bin/blindenv",
+		Launcher: launcher,
 		Yes:      true,
 		JSON:     true,
 		Out:      &bytes.Buffer{},
@@ -286,7 +287,7 @@ func TestSetupFailedWritePreservesOriginal(t *testing.T) {
 	_, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCopilot},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		Yes:      true,
 		JSON:     true,
 		Out:      &bytes.Buffer{},
@@ -333,7 +334,7 @@ func TestSetupJSONReportCarriesNoSecretValues(t *testing.T) {
 	_, err = Setup(context.Background(), SetupOptions{
 		Deps:      deps,
 		Hosts:     []Host{HostCopilot},
-		Launcher:  "/bin/blindenv",
+		Launcher:  testLauncher(t),
 		VaultPath: vault,
 		Yes:       true,
 		JSON:      true,
@@ -361,7 +362,7 @@ func TestSetupWithoutVaultReportsNextStep(t *testing.T) {
 	report, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCodex},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		Yes:      true,
 		JSON:     true,
 		Out:      &bytes.Buffer{},
@@ -389,7 +390,7 @@ func TestSetupLockBusy(t *testing.T) {
 	_, err = Setup(context.Background(), SetupOptions{
 		Deps:     deps,
 		Hosts:    []Host{HostCopilot},
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		Yes:      true,
 		JSON:     true,
 		Out:      &bytes.Buffer{},
@@ -405,7 +406,7 @@ func TestSetupNoHostsDetected(t *testing.T) {
 	out := &bytes.Buffer{}
 	report, err := Setup(context.Background(), SetupOptions{
 		Deps:     deps,
-		Launcher: "/bin/blindenv",
+		Launcher: testLauncher(t),
 		JSON:     true,
 		Out:      out,
 	})
@@ -459,4 +460,9 @@ func hasAction(lines []PlanLine, kind, action string) bool {
 		}
 	}
 	return false
+}
+
+func testLauncher(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "blindenv")
 }

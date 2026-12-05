@@ -44,20 +44,7 @@ func doctorFixture(t *testing.T) (Paths, Deps, string, string) {
 	if err := os.Chmod(launcher, 0o755); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}
-	writeFile(t, paths.CopilotConfig(), `{
-  "mcpServers": {
-    "blindenv": {
-      "type": "local",
-      "command": "`+launcher+`",
-      "args": ["mcp"],
-      "env": {
-        "BLINDENV_CLIENT": "copilot",
-        "BLINDENV_PROJECT": "my-api",
-        "BLINDENV_ENV": "staging"
-      }
-    }
-  }
-}`)
+	writeFile(t, paths.CopilotConfig(), copilotConfigJSON(t, launcher, "my-api", "staging"))
 	if _, err := InstallSkill(paths, []Host{HostCopilot}, false, OSFS{}); err != nil {
 		t.Fatalf("InstallSkill: %v", err)
 	}
@@ -136,7 +123,7 @@ func TestDoctorHealthy(t *testing.T) {
 
 func TestDoctorStaleLauncher(t *testing.T) {
 	paths, deps, launcher, vault := doctorFixture(t)
-	writeFile(t, paths.CopilotConfig(), `{"mcpServers":{"blindenv":{"command":"`+launcher+`.missing","args":["mcp"]}}}`)
+	writeFile(t, paths.CopilotConfig(), copilotConfigJSON(t, launcher+".missing", "", ""))
 	report, err := Doctor(context.Background(), DoctorOptions{Deps: deps, VaultPath: vault, Out: &bytes.Buffer{}})
 	if err != nil {
 		t.Fatalf("Doctor: %v", err)
@@ -172,7 +159,7 @@ func TestDoctorUnparseableConfig(t *testing.T) {
 
 func TestDoctorMissingProject(t *testing.T) {
 	paths, deps, launcher, vault := doctorFixture(t)
-	writeFile(t, paths.CopilotConfig(), `{"mcpServers":{"blindenv":{"command":"`+launcher+`","args":["mcp"],"env":{"BLINDENV_PROJECT":"gone","BLINDENV_ENV":"staging"}}}}`)
+	writeFile(t, paths.CopilotConfig(), copilotConfigJSON(t, launcher, "gone", "staging"))
 	report, err := Doctor(context.Background(), DoctorOptions{
 		Deps:         deps,
 		VaultPath:    vault,
@@ -225,7 +212,7 @@ func TestDoctorNoHostsConfigured(t *testing.T) {
 
 func TestDoctorResolvesRelativeLauncher(t *testing.T) {
 	paths, deps, launcher, vault := doctorFixture(t)
-	writeFile(t, paths.CopilotConfig(), `{"mcpServers":{"blindenv":{"command":"blindenv","args":["mcp"]}}}`)
+	writeFile(t, paths.CopilotConfig(), copilotConfigJSON(t, "blindenv", "", ""))
 	deps.LookPath = func(string) (string, error) { return launcher, nil }
 	report, err := Doctor(context.Background(), DoctorOptions{
 		Deps:         deps,
@@ -270,4 +257,30 @@ func hasProblem(report DoctorReport, fragment string) bool {
 		}
 	}
 	return false
+}
+
+func copilotConfigJSON(t *testing.T, command, project, environment string) string {
+	t.Helper()
+	blindenv := map[string]any{
+		"type":    "local",
+		"command": command,
+		"args":    []string{"mcp"},
+	}
+	env := map[string]string{}
+	if project != "" {
+		env["BLINDENV_PROJECT"] = project
+	}
+	if environment != "" {
+		env["BLINDENV_ENV"] = environment
+	}
+	if len(env) > 0 {
+		blindenv["env"] = env
+	}
+	data, err := json.Marshal(map[string]any{
+		"mcpServers": map[string]any{"blindenv": blindenv},
+	})
+	if err != nil {
+		t.Fatalf("marshal copilot config: %v", err)
+	}
+	return string(data)
 }
