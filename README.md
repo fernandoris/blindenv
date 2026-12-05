@@ -112,6 +112,21 @@ stylesheet is committed and embedded in the binary, so no extra build step is
 needed. Configured agents do not need to change: each client launches
 `blindenv mcp` on demand and picks up the new binary automatically.
 
+After upgrading the binary, refresh the agent integration:
+
+```sh
+blindenv doctor
+blindenv setup --yes
+```
+
+`setup` is idempotent and does nothing when the launcher, context and skill are
+already current. If `doctor` reports a stale launcher, or an old manual entry
+still uses `"command": "blindenv"`, run `blindenv setup --force --yes` once to
+replace it with the absolute stable path. `setup` backs up the host
+configuration before changing it. See
+[docs/agents/setup.md](docs/agents/setup.md#upgrading-an-existing-installation)
+for the full upgrade matrix.
+
 `go install` writes to the Go bin directory, which may not be the one your
 `PATH` resolves; if `which blindenv` points somewhere else, copy the new binary
 over it (or install with `make install PREFIX=<dir>`).

@@ -84,6 +84,37 @@ vault in SQLite read-only mode, so it does not migrate the vault and does not
 need the master key. It does not report a master-key mismatch; that remains a
 classified error from the secret-consuming tools.
 
+## Upgrading an existing installation
+
+`setup` and `doctor` are safe to run after every binary upgrade. `setup` is
+idempotent: when the launcher, context and skill are already current it writes
+nothing.
+
+```sh
+# update the binary with the same method you used to install it
+blindenv version
+blindenv doctor
+blindenv setup --yes
+```
+
+What to expect:
+
+| Situation | Behavior | Action |
+| --- | --- | --- |
+| The launcher path is unchanged | The existing entry keeps working; `setup` reports no changes | None |
+| The launcher path changed | `doctor` reports the stale launcher; `setup` treats the entry as different | `blindenv setup --force --yes` |
+| A manual entry uses `"command": "blindenv"` | `setup` compares it with the planned absolute path and refuses without `--force` | `blindenv setup --force --yes` once |
+| The embedded skill changed | `setup` updates a recognized BlindEnv skill; `doctor` reports `stale` otherwise | `blindenv setup --yes` |
+| An older vault schema | The next normal open migrates it with a pre-migration snapshot; `setup` and `doctor` do not migrate | None |
+
+This change does not add a self-update command or a release pipeline. The binary
+is still updated with `go install`, `make install`, or the package manager once
+one is available. `setup` only refreshes the agent integration.
+
+For a manual entry that uses the old relative `blindenv` command, the one-time
+`--force` replaces it with the absolute stable launcher and keeps a
+`.blindenv.bak` backup of the host configuration.
+
 ## Troubleshooting
 
 | Symptom | Check |
