@@ -6,9 +6,9 @@ Lets an agent hand a fully resolved URL to the local default browser without the
 
 ## Requirements
 
-### Requirement: Resolve-in-process browser open
+### Requirement: Resolve browser tags in-process
 
-The capability SHALL resolve `{{SECRET_NAME}}` tags inside a URL within BlindEnv and hand the resolved URL to the operating system's default browser launcher. The resolved URL MUST be passed to the launcher directly as an argument, without a shell, so the URL is never interpreted by a shell. A `{{SECRET_NAME}}` tag that does not name an effective key SHALL be left unchanged. A `{{SECRET_NAME}}` tag that names an effective key SHALL be substituted with that key's effective value, whether the key is sensitive or non-sensitive.
+The capability SHALL resolve `{{SECRET_NAME}}` tags inside a URL within BlindEnv before handing the URL to the browser launcher. A tag that names an effective key SHALL be replaced with that key's effective value, whether the key is sensitive or non-sensitive; a tag that does not name an effective key SHALL be left unchanged.
 
 #### Scenario: Sensitive tag resolved for the browser
 
@@ -24,6 +24,10 @@ The capability SHALL resolve `{{SECRET_NAME}}` tags inside a URL within BlindEnv
 
 - **WHEN** the URL contains a `{{...}}` tag whose name is not an effective key
 - **THEN** the tag is left unchanged in the URL handed to the launcher
+
+### Requirement: Pass the resolved URL to the launcher without a shell
+
+The capability SHALL pass the resolved URL directly to the operating system's default browser launcher as an argument, without a shell, so the URL is never interpreted by a shell.
 
 #### Scenario: No shell interprets the URL
 

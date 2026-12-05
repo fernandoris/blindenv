@@ -25,9 +25,9 @@ The system SHALL obtain the master key (32 bytes) by preferring the operating sy
 - **WHEN** there is no key in the keyring and no passphrase is provided
 - **THEN** the system fails with an error explaining how to unlock the vault, without exposing data
 
-### Requirement: Per-value encryption
+### Requirement: Per-value authenticated encryption
 
-The system SHALL encrypt each sensitive secret value independently with AES-256-GCM and a random nonce per operation. Project, environment and key names MUST remain readable. A value whose definition is non-sensitive MUST NOT be encrypted, SHALL be readable in storage, and SHALL be marked as non-sensitive; a sensitive value MUST NOT be readable in storage. A stored sensitive value SHALL always be a valid AES-256-GCM blob; a definition marked sensitive whose stored value cannot be a valid ciphertext is an inconsistent definition. A value whose effective definition is non-sensitive MUST NOT be passed to decryption.
+The system SHALL encrypt each sensitive secret value independently with AES-256-GCM and a random nonce per operation. A stored sensitive value SHALL always be a valid AES-256-GCM blob; a sensitive definition whose stored value cannot be a valid ciphertext is an inconsistent definition.
 
 #### Scenario: Same value encrypted twice
 
@@ -39,10 +39,18 @@ The system SHALL encrypt each sensitive secret value independently with AES-256-
 - **WHEN** the encrypted data of a sensitive value is modified on disk
 - **THEN** decryption fails and the system reports an integrity error instead of returning an incorrect value
 
+### Requirement: Names remain readable
+
+Project, environment and key names MUST remain readable without decryption.
+
 #### Scenario: Readable metadata
 
 - **WHEN** the storage is inspected without decrypting
 - **THEN** project, environment and key names are readable and sensitive values are not
+
+### Requirement: Non-sensitive values stay cleartext
+
+A value whose definition is non-sensitive MUST NOT be encrypted, SHALL be readable in storage, and SHALL be marked as non-sensitive; a sensitive value MUST NOT be readable in storage. A non-sensitive effective definition MUST NOT be passed to decryption.
 
 #### Scenario: Configuration value readable at rest
 
@@ -54,14 +62,18 @@ The system SHALL encrypt each sensitive secret value independently with AES-256-
 - **WHEN** the effective definition of a key is non-sensitive
 - **THEN** the system returns its stored cleartext without attempting decryption
 
-### Requirement: Decryption failure classification
+### Requirement: Master-key mismatch classification
 
-When resolving effective secrets, the system SHALL distinguish a master key that does not match the vault from a specific definition that cannot be read, and SHALL report each with an actionable error that contains no secret value. When the vault has at least one sensitive definition and none of its sensitive values decrypts with the provided master key, the system SHALL report a master-key mismatch and explain the likely causes (a different passphrase or keyring, or a vault written by another installation or version). When only some sensitive definitions fail, the system SHALL report the specific unreadable definition. A definition marked sensitive whose stored value is shorter than the AES-GCM nonce plus tag length SHALL be reported as an inconsistent definition rather than as a tampered value. When the vault has no sensitive definitions, resolution SHALL succeed for any master key.
+When the vault has at least one sensitive definition and none of its sensitive values decrypts with the provided master key, the system SHALL report a master-key mismatch and explain the likely causes: a different passphrase or keyring, or a vault written by another installation or version.
 
 #### Scenario: Master key does not match the vault
 
 - **WHEN** the vault has at least one sensitive definition and no sensitive value decrypts with the provided master key
 - **THEN** the system reports a master-key mismatch describing the likely causes, instead of a per-key integrity error
+
+### Requirement: Specific unreadable definition classification
+
+When only some sensitive definitions fail, the system SHALL report the specific unreadable definition. A definition marked sensitive whose stored value is shorter than the AES-GCM nonce plus tag length SHALL be reported as an inconsistent definition rather than as a tampered value.
 
 #### Scenario: A single definition is unreadable
 
@@ -73,29 +85,54 @@ When resolving effective secrets, the system SHALL distinguish a master key that
 - **WHEN** a definition is marked sensitive but its stored value is shorter than the nonce plus tag length
 - **THEN** the system reports an inconsistent definition, distinct from a tampered value
 
+### Requirement: Vaults without sensitive definitions resolve
+
+When the vault has no sensitive definitions, resolution SHALL succeed for any master key.
+
 #### Scenario: No sensitive definitions
 
 - **WHEN** the vault has no sensitive definitions
 - **THEN** resolution succeeds regardless of the master key
+
+### Requirement: Failure errors carry no values
+
+Errors that report an unreadable vault or an unreadable definition MUST NOT contain a secret value.
 
 #### Scenario: Failure errors carry no values
 
 - **WHEN** the system reports an unreadable vault or an unreadable definition
 - **THEN** the error contains no secret value
 
-### Requirement: Master key verification at unlock
+### Requirement: Unlock verifies the master key
 
-When a vault that contains at least one sensitive definition is unlocked for use, the system SHALL verify that the provided master key can read the vault before serving any value, and SHALL fail with a master-key mismatch when no sensitive definition can be decrypted with it. The verification SHALL stop at the first sensitive definition that decrypts, so a matching key costs a single decryption. A vault with no sensitive definitions SHALL unlock without verification. When at least one sensitive definition decrypts, the vault SHALL unlock even if some other definitions cannot be read; those are reported per definition when resolved.
+When a vault that contains at least one sensitive definition is unlocked for use, the system SHALL verify that the provided master key can read the vault before serving any value, and SHALL fail with a master-key mismatch when no sensitive definition can be decrypted with it.
 
 #### Scenario: Wrong master key fails at unlock
 
 - **WHEN** a vault containing sensitive definitions is unlocked with a master key that decrypts none of them
 - **THEN** unlocking fails with a master-key mismatch before any value is served
 
+### Requirement: Verification stops at the first decryption
+
+The verification SHALL stop at the first sensitive definition that decrypts, so a matching key costs a single decryption.
+
+#### Scenario: Matching key stops at the first success
+
+- **WHEN** the master key decrypts the first sensitive definition checked
+- **THEN** verification stops without reading further definitions
+
+### Requirement: Vaults without sensitive definitions unlock without verification
+
+A vault with no sensitive definitions SHALL unlock without verification.
+
 #### Scenario: Vault without sensitive definitions unlocks without a key check
 
 - **WHEN** a vault containing no sensitive definitions is unlocked
 - **THEN** it unlocks successfully without attempting decryption
+
+### Requirement: Partially unreadable vaults still unlock
+
+When at least one sensitive definition decrypts, the vault SHALL unlock even if some other definitions cannot be read; those are reported per definition when resolved.
 
 #### Scenario: Partially unreadable vault still unlocks
 
@@ -226,14 +263,23 @@ The system SHALL warn the user when a secret value is too short to be reliably r
 - **WHEN** the user stores a secret whose length is below the redaction threshold
 - **THEN** the system shows a warning that the value will not be redacted from command output
 
-### Requirement: Portable backup
+### Requirement: Portable passphrase-protected backup
 
-The system SHALL allow exporting the vault to a file encrypted with a user-chosen passphrase and importing it on another machine, independently of the availability of the source keyring. The backup SHALL include secrets from all four scopes, and import SHALL accept backups produced before the shared scopes existed. The backup SHALL preserve each definition's type, hint and sensitivity, and SHALL accept backups produced before key metadata existed, importing their definitions as sensitive with no type and no hint.
+The system SHALL allow exporting the vault to a file encrypted with a user-chosen passphrase and importing it on another machine, independently of the availability of the source keyring.
 
 #### Scenario: Export and import on another machine
 
 - **WHEN** the vault is exported with a passphrase and imported on another machine using that passphrase
 - **THEN** projects, environments, project-scoped secrets and shared secrets become available with their original values
+
+#### Scenario: Wrong passphrase on import
+
+- **WHEN** a backup is imported with an incorrect passphrase
+- **THEN** the system rejects the import and does not modify the existing vault
+
+### Requirement: Backup covers all scopes
+
+The backup SHALL include secrets from all four scopes, and import SHALL accept backups produced before the shared scopes existed.
 
 #### Scenario: Shared secrets survive a round trip
 
@@ -245,10 +291,9 @@ The system SHALL allow exporting the vault to a file encrypted with a user-chose
 - **WHEN** a backup created before shared scopes existed is imported
 - **THEN** its project and environment secrets are restored into the corresponding project + environment and project-global scopes
 
-#### Scenario: Wrong passphrase on import
+### Requirement: Backup preserves metadata
 
-- **WHEN** a backup is imported with an incorrect passphrase
-- **THEN** the system rejects the import and does not modify the existing vault
+The backup SHALL preserve each definition's type, hint and sensitivity, and SHALL accept backups produced before key metadata existed, importing their definitions as sensitive with no type and no hint.
 
 #### Scenario: Metadata survives a round trip
 
@@ -269,24 +314,36 @@ The system SHALL support several processes (multiple MCP servers and the UI) rea
 - **WHEN** the UI writes a shared secret while an MCP server reads another project
 - **THEN** both operations complete without corruption or unhandled lock errors
 
-### Requirement: Secret key metadata
+### Requirement: Metadata fields and defaults
 
-The system SHALL allow each secret definition to carry optional metadata: a type drawn from the closed set `url`, `host`, `connection-string`, `token`, `password`, `text`; a free-form hint describing how to use the value; and a sensitivity flag. The type and hint MUST describe the value and MUST NOT contain the value itself. When no metadata is supplied, a definition SHALL default to type `text`, sensitivity `true`, and an empty hint. Metadata SHALL be attached to an individual definition, so the same key defined in several scopes MAY carry different metadata.
-
-#### Scenario: Metadata is per definition
-
-- **WHEN** the same key is defined in two scopes with different types or hints
-- **THEN** each definition keeps its own metadata
+Each secret definition MAY carry a type drawn from `url`, `host`, `connection-string`, `token`, `password`, `text`; a free-form hint describing how to use the value; and a sensitivity flag. When no metadata is supplied, a definition SHALL default to type `text`, sensitivity `true`, and an empty hint.
 
 #### Scenario: Defaults when no metadata is supplied
 
 - **WHEN** a value is stored without a type and without a sensitivity flag
 - **THEN** the definition is type `text`, sensitive, with no hint
 
+### Requirement: Metadata describes the value without containing it
+
+The type and hint MUST describe the value and MUST NOT contain the value itself.
+
 #### Scenario: Hint must not contain the value
 
 - **WHEN** a hint is submitted that contains the definition's value
 - **THEN** the system rejects the hint
+
+### Requirement: Metadata is per definition
+
+Metadata SHALL be attached to an individual definition, so the same key defined in several scopes MAY carry different metadata.
+
+#### Scenario: Metadata is per definition
+
+- **WHEN** the same key is defined in two scopes with different types or hints
+- **THEN** each definition keeps its own metadata
+
+### Requirement: Type set is closed
+
+A type outside the closed set SHALL be rejected.
 
 #### Scenario: Unknown type rejected
 
