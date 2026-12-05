@@ -4,6 +4,8 @@ go 1.27.1
 
 require (
 	github.com/mark3labs/mcp-go v1.1.1
+	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/crypto v0.57.0
 	golang.org/x/sys v0.48.0

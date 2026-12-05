@@ -61,6 +61,10 @@ func run(args []string) error {
 		return cmdRun(vaultPath, args[1:])
 	case "backup":
 		return cmdBackup(vaultPath, args[1:])
+	case "setup":
+		return cmdSetup(vaultPath, args[1:])
+	case "doctor":
+		return cmdDoctor(vaultPath, args[1:])
 	case "help", "-h", "--help":
 		printUsage(os.Stdout)
 		return nil
@@ -79,7 +83,7 @@ Usage:
                                    Run a command with secrets injected
   blindenv backup export <file>    Write a passphrase-encrypted backup
   blindenv backup import <file>    Restore from a passphrase-encrypted backup
-  blindenv version                 Print version information
+%s%s  blindenv version                 Print version information
   blindenv help                    Show this help
 
 Environment:
@@ -88,7 +92,7 @@ Environment:
   BLINDENV_ENV                     Default environment for the MCP server
   BLINDENV_PASSPHRASE              Passphrase when no OS keyring is available
   BLINDENV_BACKUP_PASSPHRASE       Passphrase for backup export/import
-`, EnvVault)
+`, setupUsage, doctorUsage, EnvVault)
 }
 
 func printVersion(w *os.File) {
