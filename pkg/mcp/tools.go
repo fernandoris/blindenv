@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"runtime"
 	"sort"
 	"strings"
@@ -14,11 +16,26 @@ import (
 
 func (s *Server) registerTools(srv *mcpserver.MCPServer) {
 	srv.AddTool(listKeysTool(), s.handleListSecretKeys)
+	srv.AddTool(listProjectsTool(), s.handleListProjects)
+	srv.AddTool(listEnvironmentsTool(), s.handleListEnvironments)
 	srv.AddTool(discoverTool(), s.handleDiscoverSecrets)
 	srv.AddTool(getContextTool(), s.handleGetContext)
 	srv.AddTool(proxyTool(), s.handleProxy)
 	srv.AddTool(executeTool(), s.handleExecute)
 	srv.AddTool(openTool(), s.handleOpen)
+}
+
+func listProjectsTool() mcp.Tool {
+	return mcp.NewTool("list_projects",
+		mcp.WithDescription("List the NAMES of the projects in the vault. Requires no project or environment and never returns values."),
+	)
+}
+
+func listEnvironmentsTool() mcp.Tool {
+	return mcp.NewTool("list_environments",
+		mcp.WithDescription("List the NAMES of the environments defined for a project. Never returns values."),
+		mcp.WithString("project", mcp.Description("Project slug; defaults to the configured project.")),
+	)
 }
 
 func listKeysTool() mcp.Tool {
@@ -105,6 +122,42 @@ func (s *Server) handleListSecretKeys(ctx context.Context, req mcp.CallToolReque
 		"project":     project,
 		"environment": environment,
 		"keys":        keys,
+	})
+}
+
+func (s *Server) handleListProjects(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	projects, err := s.cfg.Store.ListProjects(ctx)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	names := make([]string, 0, len(projects))
+	for _, project := range projects {
+		names = append(names, project.Slug)
+	}
+	s.audit(ctx, "", "", "list_projects", nil, "", nil, 0, 0)
+	return mcp.NewToolResultJSON(map[string]any{"projects": names})
+}
+
+func (s *Server) handleListEnvironments(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	project, _, err := s.resolveContext(req.GetString("project", ""), "")
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	environments, err := s.cfg.Store.ListEnvironments(ctx, project)
+	if err != nil {
+		if errors.Is(err, db.ErrProjectNotFound) {
+			err = fmt.Errorf("project %q not found", project)
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	names := make([]string, 0, len(environments))
+	for _, environment := range environments {
+		names = append(names, environment.Name)
+	}
+	s.audit(ctx, project, "", "list_environments", nil, "", nil, 0, 0)
+	return mcp.NewToolResultJSON(map[string]any{
+		"project":      project,
+		"environments": names,
 	})
 }
 

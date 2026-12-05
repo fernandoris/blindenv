@@ -55,7 +55,7 @@ Additional defaults that reduce risk:
 ## Features
 
 - **Encrypted local vault** — embedded SQLite, per-value AES-256-GCM, master key in the OS keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service) with a passphrase fallback for headless/CI.
-- **MCP server (stdio)** with six tools: `discover_secrets`, `list_secret_keys`, `get_context`, `proxy_http_request`, `execute_with_secrets`, `open_in_browser`. The MCP surface is read/execute only: an agent cannot create, edit or delete a secret; those changes happen through the local dashboard or a backup.
+- **MCP server (stdio)** with eight tools: `list_projects`, `list_environments`, `discover_secrets`, `list_secret_keys`, `get_context`, `proxy_http_request`, `execute_with_secrets`, `open_in_browser`. The MCP surface is read/execute only: an agent cannot create, edit or delete a secret; those changes happen through the local dashboard or a backup.
 - **Portable secret tag** — the same `{{SECRET_NAME}}` tag works in HTTP calls, in shell commands and in a browser URL; BlindEnv translates it to the shell's native reference (`${env:NAME}`, `%NAME%`, `${NAME}`) instead of embedding the value, so secrets never land in `argv` or the audit command.
 - **Redaction engine** — normalizes output encoding (including Windows PowerShell UTF-16), replaces values with `[BLINDENV_REDACTED:KEY]`, longest-first, with a minimum-length guard.
 - **Bounded, timeout-safe execution** — command output is retained up to a fixed budget (100 KB) instead of buffered in full, so a verbose or runaway child cannot exhaust memory; on timeout the whole process tree is terminated, so a background descendant cannot keep a call open (this applies to `execute_with_secrets` and `blindenv run`).
@@ -64,6 +64,7 @@ Additional defaults that reduce risk:
 - **Configuration values** — a definition marked non-sensitive is stored unencrypted and returned to agents without redaction, so a base URL (e.g. one that already includes `/v3`) can be used directly; every value is sensitive by default.
 - **Local dashboard** (`blindenv ui`) — master-detail scope navigation over the shared and project scopes, secrets defined vs inherited (with their source), a read-only effective-resolution view, reveal on demand, and in-place editing of a secret's value and metadata without deleting and re-creating it or revealing the current value. Also includes the execution and browser-open toggles, an on-demand audit slide-over and export/import backups. Bound to loopback and protected by a session token.
 - **Portable backup** — export the vault (including the shared scopes) encrypted with a passphrase so it survives a lost keyring entry; backups written before shared scopes existed are still importable.
+- **Agent setup and diagnosis** — `blindenv setup` detects OpenCode, Claude Code, Codex and GitHub Copilot CLI, installs the MCP entry and the shared skill, and verifies the launcher; `blindenv doctor` reports stale binaries, missing skills, invalid configuration and missing projects without reading a secret value.
 - **Single binary** — pure Go, no CGO, cross-compiles to Windows, macOS and Linux.
 
 ---
@@ -110,6 +111,21 @@ Then replace the binary on your `PATH` with the freshly built one. The dashboard
 stylesheet is committed and embedded in the binary, so no extra build step is
 needed. Configured agents do not need to change: each client launches
 `blindenv mcp` on demand and picks up the new binary automatically.
+
+After upgrading the binary, refresh the agent integration:
+
+```sh
+blindenv doctor
+blindenv setup --yes
+```
+
+`setup` is idempotent and does nothing when the launcher, context and skill are
+already current. If `doctor` reports a stale launcher, or an old manual entry
+still uses `"command": "blindenv"`, run `blindenv setup --force --yes` once to
+replace it with the absolute stable path. `setup` backs up the host
+configuration before changing it. See
+[docs/agents/setup.md](docs/agents/setup.md#upgrading-an-existing-installation)
+for the full upgrade matrix.
 
 `go install` writes to the Go bin directory, which may not be the one your
 `PATH` resolves; if `which blindenv` points somewhere else, copy the new binary
@@ -179,8 +195,19 @@ blindenv ui
 #    (one env, all projects), project-global (all envs of a project)
 #    or project + environment; the most specific definition wins.
 
-# 3. Configure your agent (see below) and let it use the secrets.
+# 3. Wire BlindEnv into the agents installed on this machine.
+blindenv setup
+#    Detects OpenCode, Claude Code, Codex and GitHub Copilot CLI,
+#    writes the MCP entry, installs the shared skill and verifies the server.
+#    Use --dry-run first to inspect the plan, or --agents to limit the hosts.
+
+# 4. Check the installation at any time.
+blindenv doctor
 ```
+
+`blindenv setup` never reads a secret value. If the
+vault does not exist yet, it still installs the integration and tells you to
+run `blindenv ui`.
 
 You can also back up your vault at any time:
 
@@ -192,38 +219,78 @@ BLINDENV_BACKUP_PASSPHRASE='choose-something' blindenv backup export blindenv-ba
 
 ## Integrations
 
-BlindEnv runs as an MCP server over stdio. Each client launches its own `blindenv mcp` process and receives the active project/environment from the config (`env` carries **context**, never secrets).
+BlindEnv runs as an MCP server over stdio. Each client launches its own `blindenv mcp` process; the project and environment come from the tool call, a pinned configuration value, or the discovery tools (`list_projects` and `list_environments`). The config `env` carries **context**, never secrets.
+
+### Setup (recommended)
+
+```sh
+blindenv setup --dry-run              # inspect the plan without writing
+blindenv setup                        # configure every detected host
+blindenv setup --agents opencode,claude --yes
+blindenv doctor                       # diagnose a stale or broken install
+```
+
+`setup` prefers each host's native configuration command, falls back to a JSON
+merge where that is safe, and prints the exact entry when a file cannot be
+written safely (TOML or JSONC without a host CLI). It installs the shared skill
+in `~/.agents/skills/blindenv` and/or `~/.claude/skills/blindenv`, records the
+host in `BLINDENV_CLIENT` for the audit log, and verifies the launcher with a
+temporary vault and passphrase. It never reads a secret value from your vault.
+
+Pass `--project` and `--environment` to pin a default context. Without them the
+agent discovers the context with `list_projects` and `list_environments`.
+
+See [docs/agents/setup.md](docs/agents/setup.md) for the support matrix,
+manual snippets and troubleshooting.
 
 ### opencode
 
-`~/.config/opencode/opencode.jsonc`:
+Prefer the host command, which writes the correct shape for the installed
+version:
+
+```sh
+opencode mcp add --global blindenv -- /absolute/path/to/blindenv mcp
+```
+
+Or add the entry to `~/.config/opencode/opencode.jsonc` (OpenCode v2):
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "blindenv": {
-      "type": "local",
-      "command": ["blindenv", "mcp"],
-      "enabled": true,
-      "environment": {
-        "BLINDENV_PROJECT": "my-api",
-        "BLINDENV_ENV": "staging"
+    "servers": {
+      "blindenv": {
+        "type": "local",
+        "command": ["/absolute/path/to/blindenv", "mcp"],
+        "environment": {
+          "BLINDENV_PROJECT": "my-api",
+          "BLINDENV_ENV": "staging"
+        }
       }
     }
   }
 }
 ```
 
+OpenCode v1 uses `"mcp": { "blindenv": { ... } }` instead of
+`"mcp": { "servers": { ... } }`. Let `opencode mcp add` choose the shape when
+you are unsure.
+
 ### Claude Code
 
-`~/.claude.json` (or a project-level `.mcp.json`):
+Prefer `claude mcp add`:
+
+```sh
+claude mcp add --scope user --transport stdio blindenv -- /absolute/path/to/blindenv mcp
+```
+
+Or edit `~/.claude.json` (or a project-level `.mcp.json`):
 
 ```json
 {
   "mcpServers": {
     "blindenv": {
-      "command": "blindenv",
+      "command": "/absolute/path/to/blindenv",
       "args": ["mcp"],
       "env": {
         "BLINDENV_PROJECT": "my-api",
@@ -236,6 +303,53 @@ BlindEnv runs as an MCP server over stdio. Each client launches its own `blinden
 
 `claude_desktop_config.json` uses the same `mcpServers` shape.
 
+### Codex
+
+Prefer `codex mcp add`:
+
+```sh
+codex mcp add blindenv -- /absolute/path/to/blindenv mcp
+```
+
+Or edit `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.blindenv]
+command = "/absolute/path/to/blindenv"
+args = ["mcp"]
+
+[mcp_servers.blindenv.env]
+BLINDENV_PROJECT = "my-api"
+BLINDENV_ENV = "staging"
+```
+
+### GitHub Copilot CLI
+
+Prefer `copilot mcp add`:
+
+```sh
+copilot mcp add blindenv -- /absolute/path/to/blindenv mcp
+```
+
+Or edit `~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "blindenv": {
+      "type": "local",
+      "command": "/absolute/path/to/blindenv",
+      "args": ["mcp"],
+      "env": {
+        "BLINDENV_PROJECT": "my-api",
+        "BLINDENV_ENV": "staging"
+      },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
 ### Cursor
 
 `.cursor/mcp.json` (same shape as Claude Code):
@@ -244,7 +358,7 @@ BlindEnv runs as an MCP server over stdio. Each client launches its own `blinden
 {
   "mcpServers": {
     "blindenv": {
-      "command": "blindenv",
+      "command": "/absolute/path/to/blindenv",
       "args": ["mcp"],
       "env": {
         "BLINDENV_PROJECT": "my-api",
@@ -262,9 +376,13 @@ BlindEnv runs as an MCP server over stdio. Each client launches its own `blinden
 Once configured, the agent can ask for key names and run commands without seeing values:
 
 ```
-discover_secrets()                                   -> keys grouped by scope and environment
-list_secret_keys()                                   -> ["API_KEY", "DB_HOST", "REGION"]
-get_context(shell="powershell")                      -> secret_reference: "${env:NAME}" (tag {{SECRET_NAME}})
+list_projects()                                      -> ["my-api"]
+list_environments(project="my-api")                  -> ["staging"]
+discover_secrets(project="my-api")                   -> keys grouped by scope and environment
+list_secret_keys(project="my-api", environment="staging")
+                                                     -> ["API_KEY", "DB_HOST", "REGION"]
+get_context(project="my-api", environment="staging", shell="powershell")
+                                                     -> secret_reference: "${env:NAME}" (tag {{SECRET_NAME}})
 execute_with_secrets(command="echo {{API_KEY}}", shell="sh", environment="staging")
                                                      -> runs `echo ${API_KEY}`; value read from the environment
 proxy_http_request(url="https://api.staging.example.com/me",
@@ -288,9 +406,11 @@ open_in_browser(url="https://idp.example.test/authorize?token={{SSO_TOKEN}}",
 | `blindenv ui [--port N] [--dev]` | Start the local dashboard on `127.0.0.1`. |
 | `blindenv run <project>/<env> -- <command> [args...]` | Run a command with secrets injected; output is redacted. |
 | `blindenv backup export\|import <file>` | Write or restore a passphrase-encrypted backup. |
+| `blindenv setup [--dry-run] [--json] [--agents list] [--project name] [--environment name] [--print] [--force] [--yes]` | Install the MCP entry and shared skill in supported agents and verify the launcher. |
+| `blindenv doctor [--json]` | Diagnose the installed agent configuration without reading a secret value. |
 | `blindenv version` | Print version information. |
 
-`blindenv` deliberately offers **no** subcommand that prints a secret value, so an agent with shell access cannot bypass redaction.
+`blindenv` deliberately offers **no** subcommand that prints a secret value, so an agent with shell access cannot bypass redaction. `blindenv setup` and `blindenv doctor` report paths, names, versions and metadata only; they never read a secret value.
 
 ### Environment variables
 
@@ -310,7 +430,7 @@ open_in_browser(url="https://idp.example.test/authorize?token={{SSO_TOKEN}}",
 - **Key management.** A random 32-byte master key lives in the OS keyring. Without a keyring, a passphrase is stretched with Argon2id using a persisted salt. The crypto layer only ever sees the 32-byte key.
 - **Storage.** Each sensitive value is sealed with AES-256-GCM and a random nonce; project, environment and key names, type, hint and sensitivity stay readable. A non-sensitive configuration value is stored as cleartext; sensitive values are plaintext only in memory.
 - **Resolution.** For a `(project, environment)`, the effective value is chosen by specificity: project + environment, then project-global, then environment-global, then global. When a key is defined in project-global and environment-global at once, project-global wins so a project can always shadow a shared environment default.
-- **MCP tools.** `discover_secrets` enumerates every key defined for a project across all scopes, grouped by scope with the environment name, independently of the resolved environment and without values; `list_secret_keys` and `get_context` also never return values, and `get_context` additionally reports the shell's secret reference, the project's execution and browser-open capabilities and, for each key, the source scope that supplied its effective value. `proxy_http_request` substitutes `{{SECRET_NAME}}` tags inside BlindEnv and strips secret headers when a redirect crosses hosts. `execute_with_secrets` translates each matching `{{SECRET_NAME}}` tag to the target shell's native environment reference (refusing a tag inside single quotes or an unknown shell), injects the resolved secrets into a child process, captures stdout/stderr, normalizes the encoding and redacts before returning. `open_in_browser` substitutes `{{SECRET_NAME}}` in a URL in-process and hands the resolved URL to the OS default-browser launcher with no shell, returning only that it was handed over plus the substitution and unmatched-tag counts (never the URL or any value). The secret-consuming tools require an explicit environment. Capture retains a bounded prefix (100 KB), so a child's output volume cannot exhaust memory, and the 60 s timeout kills the whole process tree, so a background descendant cannot keep the call open.
+- **MCP tools.** `list_projects` and `list_environments` return project and environment names only, need no secret value, and remain available when the master key does not match. `discover_secrets` enumerates every key defined for a project across all scopes, grouped by scope with the environment name, independently of the resolved environment and without values; `list_secret_keys` and `get_context` also never return values, and `get_context` additionally reports the shell's secret reference, the project's execution and browser-open capabilities and, for each key, the source scope that supplied its effective value. `proxy_http_request` substitutes `{{SECRET_NAME}}` tags inside BlindEnv and strips secret headers when a redirect crosses hosts. `execute_with_secrets` translates each matching `{{SECRET_NAME}}` tag to the target shell's native environment reference (refusing a tag inside single quotes or an unknown shell), injects the resolved secrets into a child process, captures stdout/stderr, normalizes the encoding and redacts before returning. `open_in_browser` substitutes `{{SECRET_NAME}}` in a URL in-process and hands the resolved URL to the OS default-browser launcher with no shell, returning only that it was handed over plus the substitution and unmatched-tag counts (never the URL or any value). The secret-consuming tools require an explicit environment. Capture retains a bounded prefix (100 KB), so a child's output volume cannot exhaust memory, and the 60 s timeout kills the whole process tree, so a background descendant cannot keep the call open.
 - **Redaction.** Values are replaced longest-first with `[BLINDENV_REDACTED:KEY]`. Values shorter than 6 characters are not redacted (and are flagged when stored). `BLINDENV_*` variables are stripped from child environments so the master key and passphrase never leak to a command.
 - **Substitution vs redaction reporting.** The secret-consuming tools report two independent counts. `substitutions` counts the `{{SECRET_NAME}}` placeholders replaced in the outgoing request (URL, headers and body for `proxy_http_request`; command and arguments for `execute_with_secrets`; URL for `open_in_browser`). `redactions` counts the sensitive values scrubbed from the response. `substitutions > 0` with `redactions: 0` means the secret reached the server and the server simply did not echo it; both tools also list `unmatched_tags`, the names (never values) of `{{...}}` tags that did not name an effective key, so a mistyped key is visible instead of looking like a successful no-op. The substitution count is recorded in the audit log; unmatched tag names are not.
 
